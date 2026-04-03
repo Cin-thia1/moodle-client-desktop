@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Moodle Client Desktop</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Arial, sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      gap: 20px;
+    }
+    h1 { font-size: 1.4rem; color: #e46c0b; }
+    p#status { font-size: 0.85rem; color: #aaa; min-height: 20px; }
+    .install-section { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    #install-dir { font-size: 0.8rem; color: #888; }
+    .btn {
+      padding: 12px 30px;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    #btn-choose  { background: #444; color: #fff; }
+    #btn-install { background: #f5a623; color: #fff; }
+    #btn-start   { background: #27ae60; color: #fff; }
+    #btn-stop    { background: #e94560; color: #fff; }
+    .row { display: flex; gap: 15px; }
+  </style>
+</head>
+<body>
+  <h1>🎓 Moodle Client Desktop</h1>
+  <p id="status"></p>
+
+  <!-- Section installation (visible si pas encore installé) -->
+  <div class="install-section" id="install-section">
+    <span id="install-dir">Aucun dossier sélectionné</span>
+    <button class="btn" id="btn-choose">📁 Choisir le dossier d'installation</button>
+    <button class="btn" id="btn-install" disabled>⚙️ Installer</button>
+  </div>
+
+  <!-- Boutons start/stop (visibles après installation) -->
+  <div class="row" id="run-section" style="display:none">
+    <button class="btn" id="btn-start">▶ Démarrer l'application</button>
+    <button class="btn" id="btn-stop" disabled>⏹ Arrêter l'application</button>
+  </div>
+
+  <script>
+    const { ipcRenderer } = require('electron')
+    const fs = require('fs')
+    const path = require('path')
+    const { app } = require('@electron/remote') // si besoin du userData
+
+    let selectedDir = null
+
+    const status      = document.getElementById('status')
+    const installDir  = document.getElementById('install-dir')
+    const btnChoose   = document.getElementById('btn-choose')
+    const btnInstall  = document.getElementById('btn-install')
+    const btnStart    = document.getElementById('btn-start')
+    const btnStop     = document.getElementById('btn-stop')
+    const installSec  = document.getElementById('install-section')
+    const runSec      = document.getElementById('run-section')
+
+    // Vérifier si déjà installé (config existe)
+    // On passe par le main process pour lire userData
+    ipcRenderer.invoke('check-installed').then(installed => {
+      if (installed) showRunSection()
+    })
+
+    btnChoose.addEventListener('click', async () => {
+      const dir = await ipcRenderer.invoke('choose-install-dir')
+      if (dir) {
+        selectedDir = dir
+        installDir.textContent = dir
+        btnInstall.disabled = false
+      }
+    })
+
+    btnInstall.addEventListener('click', async () => {
+      if (!selectedDir) return
+      status.textContent = 'Installation en cours...'
+      btnInstall.disabled = true
+      const result = await ipcRenderer.invoke('install', selectedDir)
+      status.textContent = result.message
+      if (result.success) showRunSection()
+      else btnInstall.disabled = false
+    })
+
+    btnStart.addEventListener('click', async () => {
+      status.textContent = 'Démarrage...'
+      btnStart.disabled = true
+      const result = await ipcRenderer.invoke('start-app')
+      if (result.success) {
+        status.textContent = 'Application en cours d\'exécution sur http://127.0.0.1:8000'
+        btnStop.disabled = false
+      } else {
+        status.textContent = 'Erreur : ' + result.message
+        btnStart.disabled = false
+      }
+    })
+
+    btnStop.addEventListener('click', async () => {
+      await ipcRenderer.invoke('stop-app')
+      status.textContent = 'Application arrêtée.'
+      btnStart.disabled = false
+      btnStop.disabled = true
+    })
+
+    function showRunSection() {
+      installSec.style.display = 'none'
+      runSec.style.display = 'flex'
+    }
+  </script>
+</body>
+</html>
